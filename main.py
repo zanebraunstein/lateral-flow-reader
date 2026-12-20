@@ -25,7 +25,7 @@ MAIN_WINDOW_SIZE = (800, 480)
 
 # A lateral flow result is read at a fixed time point; stopping on a keypress
 # makes runs incomparable and leaves the plateau undefined.
-RUN_DURATION_S = 15 * 60
+RUN_DURATION_S = 5 * 60
 
 CSV_HEADER = [
     "time_seconds",
