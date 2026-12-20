@@ -148,7 +148,7 @@ def test_camera_is_released_after_a_normal_run(monkeypatch, tmp_path, fake_camer
     original = main.start_camera
     monkeypatch.setattr(
         main, "start_camera",
-        lambda: cameras.append(original()) or cameras[-1]
+        lambda calibration=None: cameras.append(original(calibration)) or cameras[-1]
     )
 
     run_loop(monkeypatch, tmp_path, fake_camera, developing_run(), duration=0.5)
@@ -214,8 +214,8 @@ def test_camera_is_released_when_the_loop_raises(monkeypatch, tmp_path, fake_cam
     cameras = []
     original = main.start_camera
 
-    def tracking_start():
-        camera = original()
+    def tracking_start(calibration=None):
+        camera = original(calibration)
         cameras.append(camera)
         return camera
 

@@ -63,6 +63,7 @@ Two properties are load-bearing and worth knowing before changing anything:
 | file | role |
 |---|---|
 | `main.py` | preview, inline calibration, capture loop, run lifecycle |
+| `camera.py` | camera setup: exposure/white-balance/focus locking, flicker avoidance |
 | `strip.py` | cassette geometry and all signal analysis (no camera, no display) |
 | `viz.py` | display overlays (draws only on copies) |
 | `recorder.py` | per-run capture of profiles and decimated frames |
@@ -112,7 +113,17 @@ the camera view:
 - **`g`** — start the 15-minute recording run. Press it the moment you apply
   the sample, so time-to-positivity is measured from the true start.
 - **`c`** — calibrate (see below). Only needed at first setup or if the rig moves.
+- **`a`** — refocus on the results window and re-lock exposure and white
+  balance. Press it after placing a new cassette, before `g`.
 - **`q`** — quit without recording.
+
+At startup the camera lets auto exposure and white balance settle for a couple
+of seconds, runs one autofocus cycle aimed at the calibrated results window,
+then **locks** exposure, gain, white balance and focus. Left on automatic,
+they keep adjusting during a run and shift the measured `a*` with no change on
+the strip. The exposure is snapped to whole periods of the mains lighting
+flicker (`MAINS_HZ` in `camera.py`: 60 in North America, 50 elsewhere), so
+LED and fluorescent flicker averages out within each frame.
 
 A run stops automatically after `RUN_DURATION_S` (15 minutes) so runs are
 comparable and the plateau is well defined; `q` during a run stops it early.

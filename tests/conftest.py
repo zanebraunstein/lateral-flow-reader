@@ -18,15 +18,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 class FakeCamera:
     """
-    Stands in for Picamera2. Replays a fixed list of RGB frames, repeating the
-    last one once exhausted so a timed loop always has something to capture.
+    Stands in for Picamera2. Replays a fixed list of frames (BGR, as RGB888
+    delivers them), repeating the last one once exhausted so a timed loop
+    always has something to capture.
     """
 
     frames = []
 
+    # No autofocus or flicker controls unless a test adds them
+    camera_controls = {}
+
+    metadata = {
+        "ExposureTime": 20000,
+        "AnalogueGain": 2.0,
+        "ColourGains": (1.8, 1.5),
+        "ScalerCrop": (0, 0, 4608, 2592),
+    }
+
     def __init__(self):
         self.index = 0
         self.stopped = False
+        self.controls = {}
 
     def create_video_configuration(self, **kwargs):
         return {}
@@ -38,7 +50,13 @@ class FakeCamera:
         pass
 
     def set_controls(self, controls):
-        pass
+        self.controls.update(controls)
+
+    def capture_metadata(self):
+        return dict(FakeCamera.metadata)
+
+    def autofocus_cycle(self):
+        return True
 
     def stop(self):
         self.stopped = True
@@ -62,13 +80,29 @@ def _install_stubs():
     if "libcamera" not in sys.modules:
         module = types.ModuleType("libcamera")
 
-        af = type("AfModeEnum", (), {"Continuous": "continuous"})
-        module.controls = type("controls", (), {"AfModeEnum": af})
+        def enum(name, *values):
+            return type(name, (), {v: v.lower() for v in values})
+
+        module.controls = type("controls", (), {
+            "AfModeEnum": enum("AfModeEnum", "Auto", "Continuous", "Manual"),
+            "AfRangeEnum": enum("AfRangeEnum", "Normal", "Macro", "Full"),
+            "AfSpeedEnum": enum("AfSpeedEnum", "Normal", "Fast"),
+            "AfMeteringEnum": enum("AfMeteringEnum", "Auto", "Windows"),
+            "AeFlickerModeEnum": enum("AeFlickerModeEnum", "Off", "Manual"),
+        })
 
         sys.modules["libcamera"] = module
 
 
 _install_stubs()
+
+
+@pytest.fixture(autouse=True)
+def no_camera_settle(monkeypatch):
+    """Skip the real-time AE/AWB settling wait in camera.lock."""
+    import camera
+
+    monkeypatch.setattr(camera, "SETTLE_S", 0.0)
 
 
 @pytest.fixture

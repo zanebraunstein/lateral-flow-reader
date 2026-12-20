@@ -5,21 +5,14 @@ import time
 
 import cv2 as cv
 import numpy as np
-from picamera2 import Picamera2
-from libcamera import controls
-
 import calibration as calib
+import camera
 import recorder
 import strip
 import viz
 
 
 CSV_NAME = "signal_log.csv"
-
-# Auto-exposure bias, in stops. The a* (redness) signal collapses when the
-# strip is over-exposed toward white, so bias exposure down. More negative =
-# darker. Tune with diagnose.py until strip brightness is ~130-150.
-EXPOSURE_VALUE = -1.0
 
 FONT = cv.FONT_HERSHEY_SIMPLEX
 CALIBRATE_WINDOW = "Calibrate - click 4 corners of the results window"
@@ -53,35 +46,19 @@ CSV_HEADER = [
 ]
 
 
-def start_camera():
-    picam2 = Picamera2()
-
-    config = picam2.create_video_configuration(
-        main={
-            "size": (1920, 1080),
-            "format": "RGB888"
-        }
-    )
-
-    picam2.configure(config)
-    picam2.start()
-
-    time.sleep(0.5)
-
-    try:
-        picam2.set_controls({
-            "AfMode": controls.AfModeEnum.Continuous
-        })
-    except Exception as e:
-        print("Autofocus unavailable:", e)
-
-    # Bias exposure down: a washed-out strip has no colour left to measure.
-    try:
-        picam2.set_controls({"ExposureValue": EXPOSURE_VALUE})
-    except Exception as e:
-        print("Exposure control unavailable:", e)
-
+def start_camera(calibration=None):
+    """Start the camera, then settle, focus on the results window and lock."""
+    picam2 = camera.start()
+    relock(picam2, calibration)
     return picam2
+
+
+def relock(picam2, calibration):
+    """Re-settle exposure/white balance and refocus on the results window."""
+    if calibration is None:
+        camera.lock(picam2)
+    else:
+        camera.lock(picam2, calibration.window_quad, calibration.frame_size)
 
 
 def csv_row(elapsed, result, stability):
@@ -107,7 +84,9 @@ def csv_row(elapsed, result, stability):
 
 
 def grab_frame(picam2):
-    return cv.cvtColor(picam2.capture_array(), cv.COLOR_RGB2BGR)
+    # RGB888 frames are already in OpenCV's BGR byte order. Converting them
+    # "RGB2BGR" swapped red and blue, which is what tinted everything red.
+    return picam2.capture_array()
 
 
 def run_calibration_ui(picam2):
@@ -216,8 +195,8 @@ def run_calibration_ui(picam2):
 def preview_loop(picam2, calibration):
     """
     Live preview before recording. The user starts the run with 'g' (so the
-    clock starts when the sample is applied), calibrates with 'c', or quits
-    with 'q'. Returns (calibration, start) where start is True to record.
+    clock starts when the sample is applied), calibrates with 'c', refocuses
+    and re-locks exposure with 'a', or quits with 'q'. Returns (calibration, start) where start is True to record.
     """
     while True:
         frame = grab_frame(picam2)
@@ -230,7 +209,7 @@ def preview_loop(picam2, calibration):
 
         disp = windows["Lateral Flow Reader"]
         state = "calibrated" if calibration else "NO calibration (press c)"
-        cv.putText(disp, f"PREVIEW [{state}]   g=start run  c=calibrate  q=quit",
+        cv.putText(disp, f"PREVIEW [{state}]   g=start  c=calibrate  a=focus/lock  q=quit",
                    (20, 210), FONT, 0.7, viz.COLOR_TEXT, 2)
 
         for name, image in windows.items():
@@ -248,6 +227,9 @@ def preview_loop(picam2, calibration):
                 new.save()
                 calibration = new
                 print("Saved calibration to", calib.CALIBRATION_PATH)
+                relock(picam2, calibration)
+        elif key == ord("a"):
+            relock(picam2, calibration)
 
 
 def record_run(picam2, run_dir, window_quad, bands):
@@ -345,11 +327,10 @@ def record_run(picam2, run_dir, window_quad, bands):
 
 
 def main():
-    picam2 = start_camera()
+    calibration = calib.load()
+    picam2 = start_camera(calibration)
 
     try:
-        calibration = calib.load()
-
         if calibration is not None:
             print("Loaded calibration from", calib.CALIBRATION_PATH)
         else:

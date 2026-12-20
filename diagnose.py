@@ -1,13 +1,11 @@
-import time
 import cv2 as cv
 import calibration as calib
 import strip
 import viz
 import main
 
-picam2 = main.start_camera()
-time.sleep(1.5)
 cal = calib.load()
+picam2 = main.start_camera(cal)
 frame = main.grab_frame(picam2)
 picam2.stop()
 
