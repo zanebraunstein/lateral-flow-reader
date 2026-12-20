@@ -17,6 +17,12 @@ CSV_NAME = "signal_log.csv"
 FONT = cv.FONT_HERSHEY_SIMPLEX
 CALIBRATE_WINDOW = "Calibrate - click 4 corners of the results window"
 
+MAIN_WINDOW = "Lateral Flow Reader"
+
+# On-screen size of the main window. Display only: frames are still captured
+# and measured at the camera's full resolution (camera.py).
+MAIN_WINDOW_SIZE = (800, 480)
+
 # A lateral flow result is read at a fixed time point; stopping on a keypress
 # makes runs incomparable and leaves the plateau undefined.
 RUN_DURATION_S = 15 * 60
@@ -57,7 +63,7 @@ def show_status(frame, text):
     """Live view while the camera focuses and locks, so it doesn't look frozen."""
     disp = frame.copy()
     cv.putText(disp, text, (20, 40), FONT, 1.0, viz.COLOR_CANDIDATE, 2)
-    cv.imshow("Lateral Flow Reader", disp)
+    cv.imshow(MAIN_WINDOW, disp)
     cv.waitKey(1)
 
 
@@ -217,7 +223,7 @@ def preview_loop(picam2, calibration):
         result = strip.analyze(frame, window_quad, bands)
         windows = viz.render(frame, result)
 
-        disp = windows["Lateral Flow Reader"]
+        disp = windows[MAIN_WINDOW]
         state = "calibrated" if calibration else "NO calibration (press c)"
         cv.putText(disp, f"PREVIEW [{state}]   g=start  c=calibrate  a=focus/lock  q=quit",
                    (20, 210), FONT, 0.7, viz.COLOR_TEXT, 2)
@@ -321,7 +327,7 @@ def record_run(picam2, run_dir, window_quad, bands):
                 stability.stable_control
             )
 
-            viz.draw_timer(windows["Lateral Flow Reader"], elapsed, RUN_DURATION_S)
+            viz.draw_timer(windows[MAIN_WINDOW], elapsed, RUN_DURATION_S)
 
             for name, image in windows.items():
                 cv.imshow(name, image)
@@ -342,8 +348,18 @@ def record_run(picam2, run_dir, window_quad, bands):
         print(f"Run {stopped}: {run.summary()}")
 
 
+def open_main_window():
+    """
+    Create the main window scalable, at MAIN_WINDOW_SIZE. Must happen before
+    anything is shown in it: imshow on a new window makes it fixed-size.
+    """
+    cv.namedWindow(MAIN_WINDOW, cv.WINDOW_NORMAL | cv.WINDOW_KEEPRATIO)
+    cv.resizeWindow(MAIN_WINDOW, *MAIN_WINDOW_SIZE)
+
+
 def main():
     calibration = calib.load()
+    open_main_window()
     picam2 = start_camera(calibration)
 
     try:

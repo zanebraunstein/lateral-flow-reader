@@ -152,6 +152,8 @@ def headless(monkeypatch):
 
     monkeypatch.setattr(cv, "imshow", lambda name, image: shown.setdefault(name, image.shape))
     monkeypatch.setattr(cv, "destroyAllWindows", lambda: None)
+    monkeypatch.setattr(cv, "namedWindow", lambda *args, **kwargs: None)
+    monkeypatch.setattr(cv, "resizeWindow", lambda *args, **kwargs: None)
     monkeypatch.setattr(cv, "waitKey", lambda delay: 0xFF)
 
     return shown
