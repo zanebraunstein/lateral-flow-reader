@@ -224,3 +224,4 @@ signal_log.csv
 # Rig-specific calibration (physical setup, not source)
 calibration.json
 calibration.jpg
+pat.txt

@@ -68,14 +68,17 @@ def banding_stats(row_profiles):
     return float(residual.std() * 100), residual
 
 
-def classify(results, steady=0.4):
+def classify(results, steady=1.0):
     """
     A one-paragraph verdict from [(exposure_us, flicker, drift, banding)].
-    """
-    flick = {e: f for e, f, _, _ in results}
-    band = {e: b for e, _, _, b in results}
 
-    worst = max(max(flick.values()), max(band.values()))
+    Each exposure is scored by its worst symptom. Banding matters most: with
+    a rolling shutter, light flicker shows up as stripes long before it shows
+    as whole-frame pulsing, so frame-to-frame flicker alone can look small.
+    """
+    flick = {e: max(f, d, b) for e, f, d, b in results}
+
+    worst = max(flick.values())
     if worst < steady:
         return ("The camera image is steady at every exposure. The flicker you see "
                 "is not coming from the camera or the light: look at the display "
@@ -87,20 +90,22 @@ def classify(results, steady=0.4):
 
     groups = {"60 Hz mains (multiples of 8.3 ms)": group(1e6 / 120),
               "50 Hz mains (multiples of 10 ms)": group(1e6 / 100)}
-    in_any = set().union(*groups.values())
-    others = [e for e in flick if e not in in_any]
-    other_level = np.median([flick[e] for e in others]) if others else max(flick.values())
-
+    # Mains flicker is cancelled only at its own multiples: every one of them
+    # must be steady and clearly better than every other exposure. (A fast
+    # PWM light also calms down at long exposures, but not selectively.)
     for name, exposures in groups.items():
-        if not exposures:
+        others = [e for e in flick if e not in exposures]
+        if not exposures or not others:
             continue
-        level = np.median([flick[e] for e in exposures])
-        if level < steady and other_level > 2 * max(level, 0.1):
+        level = max(flick[e] for e in exposures)
+        if level < steady and min(flick[e] for e in others) > 3 * max(level, 0.1):
+            hz = 50 if "50" in name else 60
             return (f"The light flickers at {name}: those exposures are steady and "
-                    f"the others are not. Set MAINS_HZ in camera.py to match.")
+                    f"the others are not. Set MAINS_HZ = {hz} in camera.py.")
 
     best = min(flick, key=flick.get)
     longest = max(flick)
+    # (scores below are the worst of flicker / drift / banding)
     if flick[longest] < 0.5 * np.median(list(flick.values())):
         return (f"Flicker falls as exposure gets longer and does not line up with "
                 f"mains: the light most likely has its own fast flicker (PWM "

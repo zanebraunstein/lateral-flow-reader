@@ -25,9 +25,11 @@ from libcamera import controls
 from picamera2 import Picamera2
 
 
-# Mains frequency where the rig is used: 60 in North America, 50 in most of
-# the rest of the world. Lights flicker at twice this.
-MAINS_HZ = 60
+# Mains frequency of the light: lights flicker at twice this. Usually 60 in
+# North America and 50 elsewhere, but go by measurement, not location: this
+# rig's light measured steady only at multiples of 10 ms (100 Hz flicker), so
+# 50. Run flicker_diag.py to check after changing the light.
+MAINS_HZ = 50
 
 # Auto-exposure bias, in stops. The a* (redness) signal collapses when the
 # strip is over-exposed toward white, so bias exposure down. More negative =
@@ -380,7 +382,6 @@ def lock(picam2, window_quad=None, frame_size=None, show=None):
 
     flicker, level = measure_flicker(picam2, box, show=show)
     verdict = "ok" if flicker < 1.0 else (
-        "HIGH - if this is not mains flicker (USB/battery lights often flicker at "
-        "other rates), try MAINS_HZ = 50, or a steadier light"
+        "HIGH - run flicker_diag.py to find the light's flicker rate"
     )
     print(f"Flicker: {flicker:.2f}% frame-to-frame (brightness {level:.0f}/255) {verdict}")

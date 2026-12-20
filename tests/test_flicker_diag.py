@@ -61,6 +61,31 @@ def test_identifies_50hz_mains():
     assert "50 Hz" in fd.classify(sweep(100))
 
 
+# The first real run on the rig (100 Hz light): (exposure, flicker, drift, banding)
+RIG_RUN = [
+    (5000, 1.57, 18.37, 70.60),
+    (8333, 0.43, 4.28, 17.49),
+    (16667, 0.35, 3.66, 14.70),
+    (25000, 0.26, 2.73, 10.67),
+    (33333, 0.18, 1.69, 6.95),
+    (10000, 0.01, 0.08, 0.38),
+    (20000, 0.01, 0.11, 0.82),
+    (30000, 0.01, 0.09, 0.23),
+    (40000, 0.01, 0.09, 0.21),
+    (12500, 0.09, 2.05, 7.94),
+    (22500, 0.15, 2.25, 8.23),
+]
+
+
+def test_identifies_50hz_from_banding_when_frame_flicker_is_small():
+    """
+    On the rig, whole-frame flicker was under 0.5% everywhere but banding
+    was 15% at the 60 Hz exposures: the verdict must go by banding.
+    """
+    verdict = fd.classify(RIG_RUN)
+    assert "50 Hz" in verdict and "MAINS_HZ = 50" in verdict
+
+
 def test_steady_camera_points_away_from_the_light():
     results = [(e, 0.1, 0.1, 0.1) for e in fd.SWEEP_US]
     assert "not coming from the camera" in fd.classify(results)
