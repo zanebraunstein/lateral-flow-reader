@@ -58,6 +58,9 @@ class FakeCamera:
     def autofocus_cycle(self):
         return True
 
+    def capture_request(self):
+        return FakeRequest(self.capture_array(), self.capture_metadata())
+
     def stop(self):
         self.stopped = True
 
@@ -69,6 +72,23 @@ class FakeCamera:
         self.index += 1
 
         return frame
+
+
+class FakeRequest:
+    """A completed request: one frame and the metadata it was captured with."""
+
+    def __init__(self, frame, metadata):
+        self._frame = frame
+        self._metadata = metadata
+
+    def make_array(self, name):
+        return self._frame
+
+    def get_metadata(self):
+        return dict(self._metadata)
+
+    def release(self):
+        pass
 
 
 def _install_stubs():

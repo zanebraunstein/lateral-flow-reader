@@ -48,7 +48,13 @@ MAX_ANALOGUE_GAIN = 16.0
 # the best coarse position. Lens positions are in dioptres (1 / metres).
 FOCUS_COARSE_STEP = 1.0
 FOCUS_FINE_STEP = 0.2
-FOCUS_SETTLE_FRAMES = 3
+
+# Extra frames after the metadata confirms a lens move, for the lens to
+# physically stop moving.
+FOCUS_SETTLE_FRAMES = 2
+
+# Give up waiting for a control to take effect after this many frames.
+MAX_APPLY_FRAMES = 15
 
 # Manual focus nudge for the '[' / ']' keys, in dioptres.
 FOCUS_NUDGE = 0.25
@@ -81,6 +87,45 @@ def _frames(picam2, n, show=None, text=""):
         frame = picam2.capture_array()
         if show is not None:
             show(frame, text)
+    return frame
+
+
+def _matches(meta, expect):
+    """Whether a frame's metadata shows the expected control values."""
+    for key, want in expect.items():
+        got = meta.get(key)
+        if got is None:
+            return False
+        if isinstance(want, (tuple, list)):
+            if any(abs(g - w) > max(0.02 * abs(w), 0.05) for g, w in zip(got, want)):
+                return False
+        elif abs(got - want) > max(0.03 * abs(want), 0.05):
+            return False
+    return True
+
+
+def _capture_applied(picam2, expect, show=None, text=""):
+    """
+    Capture until a frame's own metadata shows the expected control values,
+    and return that frame. Controls reach the sensor several frames after
+    set_controls(), so measuring the next frame measures the old settings.
+    """
+    frame = None
+    for _ in range(MAX_APPLY_FRAMES):
+        request = picam2.capture_request()
+        try:
+            frame = request.make_array("main")
+            meta = request.get_metadata()
+        finally:
+            request.release()
+
+        if show is not None:
+            show(frame, text)
+
+        if _matches(meta, expect):
+            return frame
+
+    print(f"  (camera did not confirm {sorted(expect)} after {MAX_APPLY_FRAMES} frames)")
     return frame
 
 
@@ -184,9 +229,10 @@ def focus(picam2, box, show=None):
     def measure(positions, label):
         scores = []
         for p in positions:
-            set_lens(picam2, p)
-            frame = _frames(picam2, FOCUS_SETTLE_FRAMES, show,
-                            f"Focusing ({label})... lens {p:.1f}")
+            p = set_lens(picam2, p)
+            text = f"Focusing ({label})... lens {p:.1f}"
+            _capture_applied(picam2, {"LensPosition": p}, show, text)
+            frame = _frames(picam2, FOCUS_SETTLE_FRAMES, show, text)
             scores.append(sharpness(frame, box))
         return scores
 
@@ -200,8 +246,8 @@ def focus(picam2, box, show=None):
     fine_scores = measure(fine, "fine")
     best = fine[int(np.argmax(fine_scores))]
 
-    set_lens(picam2, best)
-    _frames(picam2, FOCUS_SETTLE_FRAMES, show, "Focused")
+    best = set_lens(picam2, best)
+    _capture_applied(picam2, {"LensPosition": best}, show, "Focused")
 
     # A flat score curve means there was nothing to focus on.
     peak, floor = max(fine_scores), float(np.median(coarse_scores))
@@ -250,6 +296,7 @@ def _lock_exposure(picam2):
         "ExposureTime": int(snapped),
         "AnalogueGain": float(gain),
     }, "Exposure lock"):
+        _capture_applied(picam2, {"ExposureTime": int(snapped)})
         print(f"Exposure locked: {snapped} us, gain {gain:.2f}")
 
 
@@ -263,24 +310,25 @@ def _white_balance(picam2, box, show=None):
     red, blue = float(gains[0]), float(gains[1])
     lo, hi = WB_GAIN_RANGE
 
-    for _ in range(WB_ITERATIONS):
+    def apply_and_measure():
         _try_set(picam2, {"AwbEnable": False, "ColourGains": (red, blue)},
                  "White balance")
-        frame = _frames(picam2, 4, show, "White balancing...")
-
+        frame = _capture_applied(picam2, {"ColourGains": (red, blue)},
+                                 show, "White balancing...")
         x0, y0, x1, y1 = box
         pixels = frame[y0:y1, x0:x1].reshape(-1, 3).astype(np.float32)
         lum = pixels.mean(axis=1)
         keep = (lum >= np.percentile(lum, 50)) & (lum <= np.percentile(lum, 95))
-        b, g, r = pixels[keep].mean(axis=0) if keep.any() else pixels.mean(axis=0)
+        return pixels[keep].mean(axis=0) if keep.any() else pixels.mean(axis=0)
 
+    for _ in range(WB_ITERATIONS):
+        b, g, r = apply_and_measure()
+        if abs(r - g) < 0.02 * g and abs(b - g) < 0.02 * g:
+            break
         red = float(np.clip(red * g / max(r, 1.0), lo, hi))
         blue = float(np.clip(blue * g / max(b, 1.0), lo, hi))
 
-    _try_set(picam2, {"AwbEnable": False, "ColourGains": (red, blue)}, "White balance")
-    frame = _frames(picam2, 4, show, "White balancing...")
-    x0, y0, x1, y1 = box
-    b, g, r = frame[y0:y1, x0:x1].reshape(-1, 3).mean(axis=0)
+    b, g, r = apply_and_measure()
     print(f"White balance: colour gains red {red:.2f}, blue {blue:.2f} "
           f"-> cassette B/G/R {b:.0f}/{g:.0f}/{r:.0f}")
 

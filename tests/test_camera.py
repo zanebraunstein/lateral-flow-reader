@@ -8,19 +8,21 @@ import numpy as np
 import pytest
 
 import camera
-from conftest import FakeCamera
+from conftest import FakeCamera, FakeRequest
 
 
 TRUE_FOCUS = 6.4                    # lens position (dioptres) where the scene is sharp
 SCENE_TINT = (1.7, 1.0, 0.45)       # raw B, G, R response: a strong blue cast
 H, W = 270, 480                     # small frames keep the sweep fast
+LATENCY = 6                         # frames before a control takes effect
 
 
 class SimCamera(FakeCamera):
     """
     A camera whose frames respond to the controls: blur grows with distance
     from TRUE_FOCUS, colour follows the colour gains, and the metadata
-    reports what was set.
+    reports what each frame was captured with. Like the real camera, a
+    control only takes effect LATENCY frames after it is set.
     """
 
     camera_controls = {"LensPosition": (0.0, 15.0, 1.0)}
@@ -33,6 +35,8 @@ class SimCamera(FakeCamera):
             "ColourGains": (1.0, 1.0),
             "LensPosition": 1.0,
         }
+        self.frame_no = 0
+        self.pending = []
 
         rng = np.random.default_rng(0)
         texture = rng.integers(0, 2, (27, 48)).astype(np.float32)
@@ -41,14 +45,29 @@ class SimCamera(FakeCamera):
 
     def set_controls(self, ctrls):
         super().set_controls(ctrls)
-        for key in ("ExposureTime", "AnalogueGain", "ColourGains", "LensPosition"):
-            if key in ctrls:
-                self.state[key] = ctrls[key]
+        applied = {k: v for k, v in ctrls.items() if k in self.state}
+        self.pending.append((self.frame_no + LATENCY, applied))
+
+    def _next_frame(self):
+        self.frame_no += 1
+        due = [c for at, c in self.pending if at <= self.frame_no]
+        self.pending = [(at, c) for at, c in self.pending if at > self.frame_no]
+        for ctrls in due:
+            self.state.update(ctrls)
 
     def capture_metadata(self):
+        self._next_frame()
         return dict(self.state)
 
+    def capture_request(self):
+        self._next_frame()
+        return FakeRequest(self._render(), dict(self.state))
+
     def capture_array(self):
+        self._next_frame()
+        return self._render()
+
+    def _render(self):
         blur = min(8.0, 0.5 + 3.0 * abs(self.state["LensPosition"] - TRUE_FOCUS))
         gray = cv.GaussianBlur(self.scene, (0, 0), blur)
         red_gain, blue_gain = self.state["ColourGains"]
@@ -96,6 +115,15 @@ def test_white_balance_neutralises_a_coloured_cast(cam):
     b, g, r = cam.capture_array()[y0:y1, x0:x1].reshape(-1, 3).mean(axis=0)
     assert abs(b - g) / g < 0.05 and abs(r - g) / g < 0.05
     assert cam.controls["AwbEnable"] is False
+
+
+def test_white_balance_lands_on_sensible_gains_despite_control_latency(cam):
+    camera._white_balance(cam, camera.roi_box((H, W)))
+
+    red, blue = cam.controls["ColourGains"]
+    b, g, r = SCENE_TINT
+    # the gains that exactly cancel the tint, not runaway values at the limits
+    assert np.isclose(red, g / r, rtol=0.05) and np.isclose(blue, g / b, rtol=0.05)
 
 
 def test_lock_freezes_exposure_and_white_balance(cam):
