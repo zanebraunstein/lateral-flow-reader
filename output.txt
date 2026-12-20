@@ -1,0 +1,40 @@
+zane@raspberrypi:~/Desktop/lateral-flow-reader $ python3 flicker_diag.py 
+[0:40:33.594780870] [2525]  INFO Camera camera_manager.cpp:340 libcamera v0.7.1+rpt20260609+25-e62f461d-dirty (2026-06-11T03:38:19BST)
+[0:40:33.608579581] [2528]  INFO RPI pisp.cpp:720 libpisp version v1.5.0 01-05-2026 (05:33:53)
+[0:40:33.624198941] [2528]  INFO IPAProxy ipa_proxy.cpp:184 Using tuning file /usr/share/libcamera/ipa/rpi/pisp/imx519.json
+[0:40:33.632712518] [2528]  INFO Camera camera_manager.cpp:223 Adding camera '/base/axi/pcie@1000120000/rp1/i2c@80000/imx519@1a' for pipeline handler rpi/pisp
+[0:40:33.632751371] [2528]  INFO RPI pisp.cpp:1182 Registered camera /base/axi/pcie@1000120000/rp1/i2c@80000/imx519@1a to CFE device /dev/media3 and ISP device /dev/media0 using PiSP variant BCM2712_C0
+[0:40:33.636928177] [2528]  WARN V4L2 v4l2_pixelformat.cpp:346 Unsupported V4L2 pixel format Nc30
+[0:40:33.636966307] [2528]  WARN V4L2 v4l2_pixelformat.cpp:346 Unsupported V4L2 pixel format Nc12
+[0:40:33.637988300] [2525]  INFO Camera camera.cpp:1216 configuring streams: (0) 1920x1080-RGB888/Rec709/Rec709/None/Full (1) 1920x1080-RGGB_PISP_COMP1/RAW
+[0:40:33.638174784] [2528]  INFO RPI pisp.cpp:1486 Sensor: /base/axi/pcie@1000120000/rp1/i2c@80000/imx519@1a - Selected sensor format: 1920x1080-SRGGB10_1X10/RAW - Selected CFE format: 1920x1080-PC1R/RAW
+Locking the camera as main.py does...
+Focus: lens 14.20 (~7 cm), sharpness x4.6 over background
+Exposure locked: 16666 us, gain 2.04
+White balance: colour gains red 3.59, blue 0.84 -> cassette B/G/R 144/143/144
+Flicker: 3.72% frame-to-frame (brightness 137/255) HIGH - if this is not mains flicker (USB/battery lights often flicker at other rates), try MAINS_HZ = 50, or a steadier light
+
+1. As locked by main.py (16654 us, 30 fps), 60 frames...
+   flicker 4.75%   drift 3.80%   banding 14.75%   brightness 136/255
+   camera delivering 30.0 fps, 0 dropped frames
+   all camera settings stayed fixed
+
+2. Exposure sweep at 20 fps (same brightness via gain):
+   exposure   flicker   drift   banding   note
+     5000 us    1.57%   18.37%   70.60%   
+     8333 us    0.43%    4.28%   17.49%   60Hz-safe
+    16667 us    0.35%    3.66%   14.70%   60Hz-safe
+    25000 us    0.26%    2.73%   10.67%   60Hz-safe
+    33333 us    0.18%    1.69%    6.95%   60Hz-safe
+    10000 us    0.01%    0.08%    0.38%   50Hz-safe
+    20000 us    0.01%    0.11%    0.82%   50Hz-safe
+    30000 us    0.01%    0.09%    0.23%   50Hz-safe
+    40000 us    0.01%    0.09%    0.21%   50Hz-safe brighter
+    12500 us    0.09%    2.05%    7.94%   
+    22500 us    0.15%    2.25%    8.23%   
+
+Verdict:
+  Flicker falls as exposure gets longer and does not line up with mains: the light most likely has its own fast flicker (PWM dimming, common in USB / battery / dimmable LEDs). Run the light at full brightness or use a steady DC light; longest exposure helps meanwhile (best here: 40000 us).
+
+Saved flicker_diag.png (moving bands appear as diagonal stripes).
+Paste everything above back to Claude.
