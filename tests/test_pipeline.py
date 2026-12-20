@@ -90,8 +90,7 @@ def test_loop_stops_itself_without_a_keypress(monkeypatch, tmp_path, fake_camera
 def test_display_windows_are_drawn(monkeypatch, tmp_path, fake_camera, headless):
     run_loop(monkeypatch, tmp_path, fake_camera, developing_run())
 
-    assert "Lateral Flow Reader" in headless
-    assert "Signal Profile" in headless
+    assert set(headless) == {"Lateral Flow Reader", "Signal Profile"}
 
 
 def test_recorded_run_analyses_end_to_end(monkeypatch, tmp_path, fake_camera, headless):

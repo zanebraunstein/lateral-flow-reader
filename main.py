@@ -19,9 +19,13 @@ CALIBRATE_WINDOW = "Calibrate - click 4 corners of the results window"
 
 MAIN_WINDOW = "Lateral Flow Reader"
 
-# On-screen size of the main window. Display only: frames are still captured
-# and measured at the camera's full resolution (camera.py).
+# On-screen size of the main and calibration windows. Display only: frames
+# are still captured and measured at the camera's full resolution (camera.py).
 MAIN_WINDOW_SIZE = (800, 480)
+
+# Which of viz.render()'s views to put on screen. The others (Results Window,
+# Strip ROI, Warped Cassette) are still built, just not shown.
+SHOWN_WINDOWS = (MAIN_WINDOW, "Signal Profile")
 
 # A lateral flow result is read at a fixed time point; stopping on a keypress
 # makes runs incomparable and leaves the plateau undefined.
@@ -117,7 +121,9 @@ def run_calibration_ui(picam2):
         if event == cv.EVENT_LBUTTONDOWN and len(points) < 4:
             points.append((x, y))
 
-    cv.namedWindow(CALIBRATE_WINDOW)
+    # Clicks land in full-resolution frame coordinates even though the window
+    # is scaled: OpenCV maps them back to the image.
+    open_scaled_window(CALIBRATE_WINDOW)
     cv.setMouseCallback(CALIBRATE_WINDOW, on_mouse)
 
     try:
@@ -156,7 +162,6 @@ def run_calibration_ui(picam2):
                         frame, window_quad=quad, bands=(test_frac, control_frac)
                     )
                     previews = viz.render(frame, result)
-                    cv.imshow("Strip preview", previews["Strip ROI"])
                     cv.imshow("Profile preview", previews["Signal Profile"])
 
                     ok = (
@@ -200,11 +205,10 @@ def run_calibration_ui(picam2):
 
     finally:
         cv.destroyWindow(CALIBRATE_WINDOW)
-        for extra in ("Strip preview", "Profile preview"):
-            try:
-                cv.destroyWindow(extra)
-            except cv.error:
-                pass
+        try:
+            cv.destroyWindow("Profile preview")
+        except cv.error:
+            pass
 
 
 def preview_loop(picam2, calibration):
@@ -230,8 +234,7 @@ def preview_loop(picam2, calibration):
         cv.putText(disp, "[ / ] = focus farther / nearer",
                    (20, 240), FONT, 0.7, viz.COLOR_TEXT, 2)
 
-        for name, image in windows.items():
-            cv.imshow(name, image)
+        show_windows(windows)
 
         key = cv.waitKey(1) & 0xFF
 
@@ -329,8 +332,7 @@ def record_run(picam2, run_dir, window_quad, bands):
 
             viz.draw_timer(windows[MAIN_WINDOW], elapsed, RUN_DURATION_S)
 
-            for name, image in windows.items():
-                cv.imshow(name, image)
+            show_windows(windows)
 
             if cv.waitKey(1) & 0xFF == ord("q"):
                 stopped = f"stopped early at {elapsed / 60:.1f} min"
@@ -348,18 +350,25 @@ def record_run(picam2, run_dir, window_quad, bands):
         print(f"Run {stopped}: {run.summary()}")
 
 
-def open_main_window():
+def open_scaled_window(name, size=MAIN_WINDOW_SIZE):
     """
-    Create the main window scalable, at MAIN_WINDOW_SIZE. Must happen before
+    Create a window that scales its image to `size`. Must happen before
     anything is shown in it: imshow on a new window makes it fixed-size.
     """
-    cv.namedWindow(MAIN_WINDOW, cv.WINDOW_NORMAL | cv.WINDOW_KEEPRATIO)
-    cv.resizeWindow(MAIN_WINDOW, *MAIN_WINDOW_SIZE)
+    cv.namedWindow(name, cv.WINDOW_NORMAL | cv.WINDOW_KEEPRATIO)
+    cv.resizeWindow(name, *size)
+
+
+def show_windows(windows):
+    """Show the views listed in SHOWN_WINDOWS."""
+    for name in SHOWN_WINDOWS:
+        if name in windows:
+            cv.imshow(name, windows[name])
 
 
 def main():
     calibration = calib.load()
-    open_main_window()
+    open_scaled_window(MAIN_WINDOW)
     picam2 = start_camera(calibration)
 
     try:
