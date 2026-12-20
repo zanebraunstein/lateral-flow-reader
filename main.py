@@ -53,12 +53,21 @@ def start_camera(calibration=None):
     return picam2
 
 
+def show_status(frame, text):
+    """Live view while the camera focuses and locks, so it doesn't look frozen."""
+    disp = frame.copy()
+    cv.putText(disp, text, (20, 40), FONT, 1.0, viz.COLOR_CANDIDATE, 2)
+    cv.imshow("Lateral Flow Reader", disp)
+    cv.waitKey(1)
+
+
 def relock(picam2, calibration):
-    """Re-settle exposure/white balance and refocus on the results window."""
+    """Refocus on the results window and re-lock exposure and white balance."""
     if calibration is None:
-        camera.lock(picam2)
+        camera.lock(picam2, show=show_status)
     else:
-        camera.lock(picam2, calibration.window_quad, calibration.frame_size)
+        camera.lock(picam2, calibration.window_quad, calibration.frame_size,
+                    show=show_status)
 
 
 def csv_row(elapsed, result, stability):
@@ -196,7 +205,8 @@ def preview_loop(picam2, calibration):
     """
     Live preview before recording. The user starts the run with 'g' (so the
     clock starts when the sample is applied), calibrates with 'c', refocuses
-    and re-locks exposure with 'a', or quits with 'q'. Returns (calibration, start) where start is True to record.
+    and re-locks exposure with 'a', nudges focus with '[' / ']', or quits
+    with 'q'. Returns (calibration, start) where start is True to record.
     """
     while True:
         frame = grab_frame(picam2)
@@ -211,6 +221,8 @@ def preview_loop(picam2, calibration):
         state = "calibrated" if calibration else "NO calibration (press c)"
         cv.putText(disp, f"PREVIEW [{state}]   g=start  c=calibrate  a=focus/lock  q=quit",
                    (20, 210), FONT, 0.7, viz.COLOR_TEXT, 2)
+        cv.putText(disp, "[ / ] = focus farther / nearer",
+                   (20, 240), FONT, 0.7, viz.COLOR_TEXT, 2)
 
         for name, image in windows.items():
             cv.imshow(name, image)
@@ -230,6 +242,10 @@ def preview_loop(picam2, calibration):
                 relock(picam2, calibration)
         elif key == ord("a"):
             relock(picam2, calibration)
+        elif key == ord("["):
+            camera.nudge_focus(picam2, -camera.FOCUS_NUDGE)
+        elif key == ord("]"):
+            camera.nudge_focus(picam2, camera.FOCUS_NUDGE)
 
 
 def record_run(picam2, run_dir, window_quad, bands):

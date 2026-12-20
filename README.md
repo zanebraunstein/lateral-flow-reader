@@ -115,15 +115,26 @@ the camera view:
 - **`c`** — calibrate (see below). Only needed at first setup or if the rig moves.
 - **`a`** — refocus on the results window and re-lock exposure and white
   balance. Press it after placing a new cassette, before `g`.
+- **`[` / `]`** — nudge focus farther / nearer by hand if the sweep picks
+  the wrong spot. The lens position is printed in the terminal.
 - **`q`** — quit without recording.
 
-At startup the camera lets auto exposure and white balance settle for a couple
-of seconds, runs one autofocus cycle aimed at the calibrated results window,
-then **locks** exposure, gain, white balance and focus. Left on automatic,
-they keep adjusting during a run and shift the measured `a*` with no change on
-the strip. The exposure is snapped to whole periods of the mains lighting
-flicker (`MAINS_HZ` in `camera.py`: 60 in North America, 50 elsewhere), so
-LED and fluorescent flicker averages out within each frame.
+At startup (and on `a`) the camera **locks** focus, exposure and white
+balance, using the area around the calibrated results window. Left on
+automatic, they keep adjusting during a run and shift the measured `a*` with
+no change on the strip.
+
+- **Focus:** the lens sweeps its range and parks where the cassette is
+  sharpest, measured on the frames themselves.
+- **Exposure:** auto exposure settles for a couple of seconds, then the
+  exposure is snapped to whole periods of the mains lighting flicker
+  (`MAINS_HZ` in `camera.py`: 60 in North America, 50 elsewhere), so flicker
+  averages out within each frame.
+- **White balance:** the colour gains are set so the white cassette comes out
+  neutral, rather than trusting auto white balance.
+
+The terminal prints the focus position, exposure, colour gains and a measured
+frame-to-frame flicker percentage (under 1% is good).
 
 A run stops automatically after `RUN_DURATION_S` (15 minutes) so runs are
 comparable and the plateau is well defined; `q` during a run stops it early.

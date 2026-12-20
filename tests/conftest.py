@@ -98,11 +98,18 @@ _install_stubs()
 
 
 @pytest.fixture(autouse=True)
-def no_camera_settle(monkeypatch):
-    """Skip the real-time AE/AWB settling wait in camera.lock."""
+def fast_camera_lock(request, monkeypatch):
+    """
+    Skip the real-time settling wait in camera.lock. Outside test_camera.py,
+    skip locking entirely: it captures frames, which would eat the replayed
+    frames a pipeline test depends on.
+    """
     import camera
 
     monkeypatch.setattr(camera, "SETTLE_S", 0.0)
+
+    if request.module.__name__ != "test_camera":
+        monkeypatch.setattr(camera, "lock", lambda *args, **kwargs: None)
 
 
 @pytest.fixture
