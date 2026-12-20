@@ -64,6 +64,7 @@ Two properties are load-bearing and worth knowing before changing anything:
 |---|---|
 | `main.py` | preview, inline calibration, capture loop, run lifecycle |
 | `camera.py` | camera setup: exposure/white-balance/focus locking, flicker avoidance |
+| `flicker_diag.py` | on the Pi: measures flicker across exposure times and names the cause |
 | `strip.py` | cassette geometry and all signal analysis (no camera, no display) |
 | `viz.py` | display overlays (draws only on copies) |
 | `recorder.py` | per-run capture of profiles and decimated frames |
