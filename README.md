@@ -1,6 +1,6 @@
 # Lateral Flow Reader
 
-Quantitative reader for lateral flow tests (COVID-19 rapid antigen tests and
+Quantitative reader for lateral flow tests (hCG pregnancy tests and
 similar cassettes), built on a Raspberry Pi with Picamera2 and OpenCV.
 
 Rather than just calling a test positive or negative, it watches the cassette
@@ -111,7 +111,7 @@ python3 main.py
 It opens in a **live preview** (not recording), showing the bands overlaid on
 the camera view:
 
-- **`g`** — start the 15-minute recording run. Press it the moment you apply
+- **`g`** — start the 5-minute recording run. Press it the moment you apply
   the sample, so time-to-positivity is measured from the true start.
 - **`c`** — calibrate (see below). Only needed at first setup or if the rig moves.
 - **`a`** — refocus on the results window and re-lock exposure and white
@@ -137,7 +137,7 @@ no change on the strip.
 The terminal prints the focus position, exposure, colour gains and a measured
 frame-to-frame flicker percentage (under 1% is good).
 
-A run stops automatically after `RUN_DURATION_S` (15 minutes) so runs are
+A run stops automatically after `RUN_DURATION_S` (5 minutes, the read time pregnancy tests are designed for) so runs are
 comparable and the plateau is well defined; `q` during a run stops it early.
 
 ### Calibration (one time per rig)
