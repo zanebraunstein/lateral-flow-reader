@@ -126,6 +126,23 @@ def find_plateau(t, y, tail_s=PLATEAU_TAIL_S, frac=PLATEAU_FRAC):
     return float(t[reached[0]]), level
 
 
+def flow_front_end(t, y, search_s=60.0):
+    """
+    Index where the sample front has passed: the lowest point of `y` after
+    the front's spike (the highest point in the first `search_s` seconds),
+    i.e. the dip before the real line develops. When the sample arrives
+    varies by tens of seconds between runs, so a fixed cutoff cannot be used.
+    """
+    if len(t) == 0:
+        return 0
+    early = np.where(t <= t[0] + search_s)[0]
+    if early.size == 0:
+        return 0
+    peak = int(early[np.argmax(y[early])])
+    after = early[early >= peak]
+    return int(after[np.argmin(y[after])])
+
+
 def reached_plateau(t, y, tail_s=PLATEAU_TAIL_S, slope_frac=0.1):
     """
     True if the curve has flattened by the end: the rise over the last `tail_s`
@@ -275,12 +292,20 @@ def analyze_run(run_dir, test_snr=None, control_snr=None, bin_s=BIN_SECONDS):
 
     plateaued = reached_plateau(tb, area)
 
+    # The reported plateau time is judged only after the sample front has
+    # passed: the front reads as a brief tall spike in the test area that
+    # would otherwise "reach" the plateau within seconds. (The rate interval
+    # above deliberately keeps its own logic, so rates stay comparable.)
+    after = flow_front_end(tb, area)
+    report_plateaued = reached_plateau(tb[after:], area[after:])
+    report_t_plateau, _ = find_plateau(tb[after:], area[after:])
+
     out["density"] = {
         "test_area_a": area_level,
         "test_peak_a": peak_level,
         "tc_area_ratio": ratio_level,
         # Only a genuine flattening counts as a plateau time.
-        "plateau_reached_s": t_plateau if plateaued else None,
+        "plateau_reached_s": report_t_plateau if report_plateaued else None,
         # Test line colour at its darkest (most developed) point.
         "test_rgb": test_line_rgb(d),
     }
@@ -350,7 +375,7 @@ def analyze_run(run_dir, test_snr=None, control_snr=None, bin_s=BIN_SECONDS):
     if calib is not None and out["valid"] and out["positive"]:
         out["viral_load"] = viral_load.predict({
             "density": ratio_level,
-            "rate": out["rate"]["test_area_per_s"],
+            "rate": out["rate"]["tc_ratio_per_s"],
             "time": out["time_to_positivity_s"],
         }, calib)
     else:
@@ -478,7 +503,9 @@ def main(argv=None):
     )
 
     if args.json:
-        print(json.dumps(result, indent=2))
+        # numpy scalars (e.g. a numpy bool) are not JSON serialisable as-is
+        print(json.dumps(result, indent=2,
+                         default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     else:
         result.pop("series", None)
         print(format_report(result))

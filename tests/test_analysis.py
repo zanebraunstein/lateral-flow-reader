@@ -281,3 +281,23 @@ def test_latch_backdates_to_first_detection():
     assert onset == 5.0                    # backdated to first detection
     assert confirmed == 12.0               # 70% of the 10 s window first met here
     assert confirmed >= onset
+
+
+def test_plateau_time_skips_the_sample_front_spike():
+    """
+    The sample front crossing the strip reads as a brief tall spike in the
+    test area, arriving at a different time each run. The plateau time must
+    be judged after it, not "reached" within seconds.
+    """
+    from analysis import find_plateau, flow_front_end
+
+    t = np.arange(0, 300, 5.0)
+    line = 120 * (1 - np.exp(-np.clip(t - 30, 0, None) / 60))    # real line
+    spike = np.where((t >= 10) & (t < 30), 150.0, 0.0)            # front, 10-30 s
+    y = line + spike
+
+    after = flow_front_end(t, y)
+    assert t[after] >= 30
+
+    t_plateau, _ = find_plateau(t[after:], y[after:])
+    assert t_plateau > 150

@@ -3,8 +3,14 @@ Fit (or refit) the viral-load calibration from runs of known concentration.
 
     python3 fit_viral_load.py run_labels.csv
     python3 fit_viral_load.py run_labels.csv --units ng/mL --out viral_load.json
+    python3 fit_viral_load.py hcg_calibration_data.csv     # a table of measured values
 
-The labels CSV needs a run column ("run", a run directory name under runs/, or a
+A table of already-measured values (a "density" column present) is fit as-is:
+columns concentration, density (T/C), rate (T/C ratio rate; a header containing
+"x1e4" means the numbers were written x10^4) and time to positivity (onset, s).
+Blank cells are skipped per metric.
+
+Otherwise the labels CSV needs a run column ("run", a run directory name under runs/, or a
 path) and a concentration column (any header containing "concentration"); rows
 with a blank concentration are skipped. Each labelled run is re-scored offline to
 recover its plateau T/C density, and the power law conc = k * density^b is fit to
@@ -85,7 +91,7 @@ def collect(labels_path, runs_dir, test_snr=None, control_snr=None):
 
         # Rate and time may be absent (a faint or non-latching line); fit() drops
         # the missing ones per metric, so store NaN and keep the density point.
-        rate = result["rate"]["test_area_per_s"]
+        rate = result["rate"]["tc_ratio_per_s"]
         time = result["time_to_positivity_s"]
         samples["density"].append(density)
         samples["rate"].append(rate if rate is not None else np.nan)
@@ -95,6 +101,49 @@ def collect(labels_path, runs_dir, test_snr=None, control_snr=None):
               f"density {density:.4f}  rate {'--' if rate is None else format(rate, '.4f')}  "
               f"time {'--' if time is None else format(time, '.1f')}")
 
+    return {m: np.array(v) for m, v in samples.items()}, np.array(concs)
+
+
+def _num(raw):
+    raw = (raw or "").strip()
+    try:
+        return float(raw) if raw else np.nan
+    except ValueError:
+        return np.nan
+
+
+def has_values(path):
+    """True if the CSV is a table of measured values rather than run names."""
+    with open(path, newline="") as handle:
+        fields = csv.DictReader(handle).fieldnames or []
+    return any("density" in f.lower() for f in fields)
+
+
+def collect_values(path):
+    """Return ({metric: array}, concentrations) from a table of measured values."""
+    with open(path, newline="") as handle:
+        reader = csv.DictReader(handle)
+        fields = reader.fieldnames
+        conc_col = _column(fields, "concentration", contains="concentration")
+        dens_col = _column(fields, contains="density")
+        rate_col = _column(fields, contains="rate")
+        time_col = _column(fields, "time_to_pos_s", "time", contains="time_to_pos")
+        if conc_col is None or dens_col is None:
+            sys.exit(f"{path}: need concentration and density columns (found {fields})")
+        rate_scale = 1e-4 if rate_col and "x1e4" in rate_col.lower() else 1.0
+
+        samples = {m: [] for m in viral_load.METRICS}
+        concs = []
+        for row in reader:
+            conc = _num(row.get(conc_col))
+            if not np.isfinite(conc):
+                continue
+            samples["density"].append(_num(row.get(dens_col)))
+            samples["rate"].append(_num(row.get(rate_col)) * rate_scale if rate_col else np.nan)
+            samples["time"].append(_num(row.get(time_col)) if time_col else np.nan)
+            concs.append(conc)
+
+    print(f"  {len(concs)} rows")
     return {m: np.array(v) for m, v in samples.items()}, np.array(concs)
 
 
@@ -108,8 +157,12 @@ def main(argv=None):
     p.add_argument("--control-snr", type=float, help="override control SNR threshold when re-scoring")
     args = p.parse_args(argv)
 
-    print(f"Reading labelled runs from {args.labels} ...")
-    samples, concs = collect(args.labels, args.runs_dir, args.test_snr, args.control_snr)
+    if has_values(args.labels):
+        print(f"Reading measured values from {args.labels} ...")
+        samples, concs = collect_values(args.labels)
+    else:
+        print(f"Reading labelled runs from {args.labels} ...")
+        samples, concs = collect(args.labels, args.runs_dir, args.test_snr, args.control_snr)
 
     if concs.size < 3:
         sys.exit(f"\nonly {concs.size} usable calibration points -- need at least 3.")
@@ -133,7 +186,7 @@ def main(argv=None):
             keep = np.ones(ok.sum(), bool); keep[i] = False
             bb, aa = np.polyfit(lx[keep], ly[keep], 1)
             fold.append(max(np.exp(aa + bb * lx[i]) / c[ok][i], c[ok][i] / np.exp(aa + bb * lx[i])))
-        print(f"  {name:<8} conc = {np.exp(m.a):8.1f} * x^{m.b:+.3f}   "
+        print(f"  {name:<8} n={m.n:<3} conc = {np.exp(m.a):8.1f} * x^{m.b:+.3f}   "
               f"68% band x{np.exp(m.resid_sd):.2f}   LOO median x{np.median(fold):.2f}{star}")
     print(f"Saved calibration to {args.out}")
     return 0
